@@ -119,6 +119,8 @@ public static class Build
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var ic = new Icon { Kind = icon, Size = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         grid.Children.Add(ic);
+        // An info bar is as wide as its row, so its message wraps rather than being cut off.
+        if (text is TextBlock message) { message.TextWrapping = TextWrapping.Wrap; message.LineHeight = 18; }
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         var acts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0) };

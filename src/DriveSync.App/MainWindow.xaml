@@ -28,6 +28,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Image Source="/Assets/Logo.png" Width="18" Height="18" Margin="16,0,12,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
                 <TextBlock Grid.Column="1" Text="DriveSync" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
@@ -42,7 +43,16 @@
                         <TextBlock x:Name="StatusText" Margin="8,0,0,0" VerticalAlignment="Center" Text="Starting…" />
                     </StackPanel>
                 </Button>
-                <StackPanel x:Name="CaptionButtons" Grid.Column="5" Orientation="Horizontal">
+                <Button x:Name="AccountButton" Grid.Column="5" Style="{StaticResource AvatarButton}" Visibility="Collapsed"
+                        Click="Account_Click" AutomationProperties.Name="Account menu">
+                    <StackPanel Orientation="Horizontal">
+                        <c:Avatar x:Name="AccountAvatar" Diameter="24" VerticalAlignment="Center" />
+                        <TextBlock x:Name="AccountName" Margin="8,0,0,0" FontSize="12.5" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Text2Brush}" MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                        <c:Icon Kind="i-chev" Size="12" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Text3Brush}" />
+                    </StackPanel>
+                </Button>
+                <StackPanel x:Name="CaptionButtons" Grid.Column="6" Orientation="Horizontal">
                     <Button x:Name="MinButton" Style="{StaticResource CaptionButton}" Click="Min_Click" AutomationProperties.Name="Minimize">
                         <c:Icon Kind="i-win-min" Box="10" Size="10" Thickness="1" />
                     </Button>
@@ -56,7 +66,7 @@
             </Grid>
 
             <!-- ===== Navigation and content ===== -->
-            <Grid Grid.Row="1">
+            <Grid x:Name="StaffBody" Grid.Row="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -81,6 +91,11 @@
                             <c:NavItem x:Name="NavFolders" Icon="i-folder" Content="Indexed folders" Tag="folders" Click="Nav_Click" ToolTip="Indexed folders (Alt+3)" />
                             <c:NavItem x:Name="NavActivity" Icon="i-pulse" Content="Live activity" Tag="activity" Click="Nav_Click" ToolTip="Live activity (Alt+4)" />
                             <c:NavItem x:Name="NavBench" Icon="i-gauge" Content="Benchmarks" Tag="benchmarks" Click="Nav_Click" ToolTip="Benchmarks (Alt+5)" />
+                            <!-- Management: only the screens the signed-in account is allowed to open. -->
+                            <c:NavGroup x:Name="NavManagement" Content="Management" />
+                            <c:NavItem x:Name="NavUsers" Icon="i-people" Content="People" Tag="users" Click="Nav_Click" ToolTip="People" />
+                            <c:NavItem x:Name="NavDesignations" Icon="i-badge" Content="Designations" Tag="designations" Click="Nav_Click" ToolTip="Designations" />
+                            <c:NavItem x:Name="NavAccess" Icon="i-key" Content="Access &amp; roles" Tag="access" Click="Nav_Click" ToolTip="Access and roles" />
                         </StackPanel>
                         <!-- Indexing status card -->
                         <Border x:Name="Mini" Grid.Row="3" Margin="2,6,2,8" Padding="12" CornerRadius="12" BorderThickness="1"
@@ -104,6 +119,10 @@
                     <Grid x:Name="PageHost" />
                 </Border>
             </Grid>
+
+            <!-- The sign-in / sign-up layout and the user search page share the title bar above -->
+            <Grid x:Name="AuthHost" Grid.Row="1" Visibility="Collapsed" />
+            <Grid x:Name="FindHost" Grid.Row="1" Visibility="Collapsed" />
         </Grid>
 
         <!-- Inset hairline along the top edge of the window -->

@@ -40,6 +40,16 @@ public partial class TrayFlyout : Window
 
     private void Refresh()
     {
+        // A User (and a manager without the dashboard) never sees indexing details, here or anywhere.
+        bool details = Session.Mode == ShellMode.Staff && Session.Can(DriveSync.Core.Accounts.Permissions.Dashboard);
+        Details.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
+        PauseButton.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
+        RefreshButton.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
+        if (!details)
+        {
+            StatusLine.Text = "Running in the background";
+            return;
+        }
         IndexService s = App.Service;
         StatusLine.Text = s.Job != null ? s.Job.Label + $" {s.Job.Percent}%"
             : s.IsCleared ? "Index is empty"

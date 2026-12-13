@@ -172,3 +172,280 @@ Notes:
 **Replaced by the design:** the old "type any extension" picker is replaced by the design's Type groups plus the `ext:` operator (`ext:dart`, `ext:psd`…), which covers every extension.
 
 **Start-up defaults (from the design):** Start with Windows is on and the global shortcut is Alt Space, which overrides the Windows window-menu shortcut while DriveSync runs. Both can be changed in Settings.
+
+---
+
+# Version 2: roles
+
+Source of truth: `design/drivesync-v2.html.html` (behaviour, validation and wording — the JS section
+"DriveSync prototype — accounts, roles and the user search page"; styling — the CSS sections
+"accounts, roles, user search" and "management") and `design/DriveSync-UI-Design-v2.pdf.pdf`
+(50 pages; implementation notes on pages 1–4).
+
+Everything from version 1 stays. What is new decides **who sees what**.
+
+## 7. New data tables (SQLite, schema version 4)
+
+All new tables live in the same `%LOCALAPPDATA%\DriveSync\index.db`. They are **additive**: the
+version-1 `EnsureSchema` drop-and-rebuild path only ever touched the index tables, so account data
+is never lost when the index is rebuilt or cleared.
+
+| Table | Columns | Code |
+|---|---|---|
+| `users` | Id, FullName, Email (unique, NOCASE), PasswordHash, PasswordSalt, Role, DesignationId, Status, FileAccess, FirstRunPending, CreatedAt, LastActiveAt | `UserRecord`, `AccountStore` |
+| `designations` | Id, Name (unique, NOCASE), SortOrder, AccessLevel, IsApproved | `DesignationRecord` |
+| `manager_permissions` | PermissionKey, Enabled | `AccountStore.LoadManagerPermissions` |
+| `signup_rules` | one row: RequireAdminCode, AdminCode, AskForFileAccess | `SignupRules` |
+| `user_folder_grants` | UserId, FolderPath, GrantedAt | `FolderGrant` |
+| `recent_searches` | UserId, Query, SearchedAt (newest 8 per person) | `AccountStore.AddRecentSearch` |
+| `search_page_config` | one row: Title, Tagline, Placeholder, ShowSummaries, ShowLocation, ShowQuickFilters, ShowRecentSearches, Compact | `SearchPageConfig` |
+| session / remember-me | 32 random bytes protected with DPAPI (`ProtectedData`, `CurrentUser`) plus the user id | `SessionStore` |
+
+Indexed-folder rows gain an `owner_user_id` column (null = organisation folder). That is what makes
+the per-account visibility rule possible.
+
+Seeds (`AccountStore.EnsureSeeded`): the five sample designations in order Employee (User),
+Manager (Manager), Developer (User), HR (User), General Staff (User), all `IsApproved = false`;
+manager permissions dashboard/folders/adv_search on, settings off, users_view on, users_manage off,
+designations off; sign-up rules RequireAdminCode on with a generated `DS-XXXX-9999` code and
+AskForFileAccess on; search page defaults from the prototype's `ACC.page` — title "DriveSync",
+tagline "Find any file in a blink", placeholder "Search your files by name or folder", summaries,
+location, quick filters and recent searches on, comfortable spacing.
+
+Passwords: `PasswordHasher` — PBKDF2 (`Rfc2898DeriveBytes.Pbkdf2`, SHA-256, 210,000 iterations,
+16-byte random salt per user, 32-byte key), compared with `CryptographicOperations.FixedTimeEquals`.
+Plain passwords are never stored or logged. The prototype's example accounts are **not** shipped;
+`#if DEBUG` seeds them so the two can be compared side by side.
+
+First-admin bootstrap: when no admin account exists, signing up as Admin does not need the code.
+
+## 8. Roles and permissions
+
+`AccessLevel`: Admin (role = Admin) gives `Admin`; a User whose designation has
+`AccessLevel = Manager` gives `Manager`; every other User gives `User`.
+
+Permission keys and labels, exactly as on Access & roles:
+
+| Group | Key | Label |
+|---|---|---|
+| Search | `search` | Search indexed files |
+| Search | `open` | Open files and read summaries |
+| Management | `dashboard` | See the dashboard and indexing status |
+| Management | `folders` | Manage indexed folders |
+| Management | `adv_search` | Use advanced search |
+| Management | `settings` | Change system settings |
+| People | `users_view` | View people |
+| People | `users_manage` | Add, edit and disable people |
+| People | `designations` | Manage designations |
+| People | `access` | Change roles and permissions (admin only) |
+
+Admin has everything; User has `search` and `open` only; Manager has those plus whatever is on in
+`manager_permissions`. Turning on `users_manage` turns on `users_view`; turning off `users_view`
+turns off `users_manage`. Enforced in `AccountService`: every method that reads or changes
+management data calls `Require(perm)` and throws `PermissionDeniedException` when it is missing, so
+hiding a screen is never the only guard. Navigation hides screens the account can't use, and
+`Navigate` sends a person who opens one directly to `FirstAllowedPage()`. Changing a designation's
+access level or a manager permission raises `AccessChanged`, which re-applies navigation for anyone
+signed in straight away.
+
+## 9. New screens and states → code
+
+| Screen / state | PDF | Code |
+|---|---|---|
+| Sign in (brand panel, blinking caret, three feature rows, form) | 5 | `Pages/AuthPage.cs` |
+| Sign in · empty email, bad format, empty password, wrong pair, turned-off account | 6 | `AuthPage.SubmitSignIn` |
+| Sign up · User with designation | 7 | `AuthPage.BuildSignUp` |
+| Sign up · Admin with admin code or info bar | 8 | `AuthPage.DrawRoleExtra` |
+| Sign up · validation (name, email, in use, password rules, confirm, designation, code) | 9 | `AuthPage.SubmitSignUp` |
+| Allow Access to Your Files (step 1 of 3) | 10 | `Dialogs/FileAccessFlow.cs` |
+| Choose what DriveSync can read (step 2) | 11 | `FileAccessFlow.DrawPick` |
+| Windows confirmation (step 3) — the real folder picker | 12 | `FileAccessFlow.RunWindowsConsent`, `Shell/FolderConsent.cs` |
+| Access wasn't granted | 13 | `FileAccessFlow.DrawDenied` |
+| You're all set | 14 | `FileAccessFlow.DrawGranted` |
+| User search page · home state | 15 | `Pages/FindPage.cs` |
+| Results | 16 | `FindPage.DrawResults` |
+| Result summary (inline panel, keywords, read time) | 17 | `FindPage.DrawPreview` |
+| Filters (Type, Date, Location, Sort, Clear filters, count) | 18 | `FindPage.DrawFilters` |
+| No results, Search without filters | 19 | `FindPage.DrawResults` |
+| Account menu (User) | 20 | `Shell/AccountMenu.cs` |
+| File access dialog | 21 | `Dialogs/FileAccessDialog.cs` |
+| Search page · folders not shared hint | 22 | `FindPage.BuildHint` |
+| Search page · narrow window | 23 | `FindPage.OnBand` |
+| Admin dashboard with Management group and account menu | 24 | `MainWindow` navigation |
+| People | 25 | `Pages/PeoplePage.cs` |
+| Add a person, Edit person, Reset password | 26 | `Dialogs/PersonDialog.cs` |
+| Designations | 27 | `Pages/DesignationsPage.cs` |
+| Replace with approved list | 28 | `Dialogs/ReplaceDesignationsDialog.cs` |
+| Access and roles (three cards, matrix, sign-up rules) | 29 | `Pages/AccessPage.cs` |
+| Settings · User search page with live mini preview | 30 | `SettingsPage` new section |
+| Preview as user (banner, Back to admin) | 31 | `FindPage.PreviewMode` |
+| Admin account menu | 32 | `AccountMenu` |
+| Manager · read-only People | 33 | `PeoplePage` without `users_manage` |
+
+## 10. File-access flow results
+
+Granted saves the folders in `user_folder_grants`, adds them as owned indexed folders and scans them
+in the background through the existing `IndexService`. Not Now sets `FileAccess = Skipped` and shows
+the toast. A Windows refusal sets `Denied`. `FirstRunPending` is always cleared. Nothing is read or
+indexed before consent. Removing a folder in the File access dialog deletes the grant and the owned
+root, so its files leave that person's results at once.
+
+## 11. Visibility rule and search speed
+
+`SearchRequest` gains `OwnerUserId`. `IndexEngine` keeps a `_dirOwner` array beside `_dirRoot` (one
+int per folder, filled at build time from the root's owner). The rule is a single array lookup
+inside the existing `Accept(id)` predicate — `owner == 0 || owner == me` — one compare per
+candidate, never a second pass. Lookup timing is unchanged.
+
+## 12. What users never see
+
+File and folder counts, indexing status or progress, storage and drive information, lookup timings,
+benchmarks, the title-bar status chip, management navigation and settings. The tray flyout for a
+User shows only "Running in the background" and "Open DriveSync".
+
+## 13. Phases
+
+data → auth → permission flow → user search page → People → Designations → Access and roles →
+settings and preview → polish. Build, fix every error and warning, and re-check the existing screens
+after each phase. Unit tests (`tests/DriveSync.Tests`) cover password hashing, the permission rules,
+the last-admin rules, designation replacement and the visibility rule.
+
+## 14. Version 2 checklist
+
+Each item was checked against its PDF page and its prototype interaction. The new screens were rendered
+with the screenshot tour (`DRIVESYNC_TOUR_ROLES=1`, see `Shell/RoleTour.cs`) and compared page by page;
+the version-1 screens were re-rendered with the original tour after every phase.
+
+### Every new PDF page
+
+| Page | What it shows | Status |
+|---|---|---|
+| 01 | Cover | — |
+| 02 | Overview: three kinds of account, the new-account flow, configurable designations, file access never assumed | ✓ all of it |
+| 03 | New components: account-type cards, strength meter, user search box, quick chips, file-access hint, account block, role and status pills, search result, OS consent | ✓ every one, on the existing tokens |
+| 04 | Implementation notes: real OS permission, PBKDF2 in SQLite, roles enforced in the service, per-user visibility, designations from configuration, what users never see | ✓ (see "Differences" for the MSIX line) |
+| 05 | Sign in: brand panel, blinking caret, three feature rows, email, password with eye, Keep me signed in, Forgot password?, Create an account | ✓ |
+| 06 | Sign in · wrong password: one combined message that never says which field was wrong | ✓ |
+| 07 | Sign up · User with designation: the list comes from the Designations table, in its order | ✓ |
+| 08 | Sign up · Admin: the admin code field | ✓ (the first admin gets the bootstrap info bar instead) |
+| 09 | Sign up · validation: every field explains its own problem inline | ✓ name, email, in-use email, password rules, confirm, designation, admin code |
+| 10 | Allow Access to Your Files: the message, the four explanation rows, Not Now / Allow Access, three step dots | ✓ |
+| 11 | Choose folders: Documents, Desktop, Downloads, Pictures at their real paths, add another folder, the Windows note, "Continue with N folders" | ✓ |
+| 12 | Windows confirmation | ✓ the real IFileOpenDialog folder picker, then a read check |
+| 13 | Access not granted: Try again / Continue without access | ✓ (adds what to check when Windows itself refused) |
+| 14 | Access granted: the approved folders, no file counts | ✓ |
+| 15 | User search page: big logo and title, tagline, pill search box, quick chips, recent searches, the footer | ✓ |
+| 16 | Results: location breadcrumb, highlighted name, date and one-line summary, Summary / Open / Show in folder | ✓ |
+| 17 | Result summary: key sentences, keywords that search when clicked, read time, size, changed date | ✓ |
+| 18 | Filters: Type, Date, Location, Sort, Clear filters, the result count | ✓ |
+| 19 | No results, with Search without filters when filters are on | ✓ |
+| 20 | Account menu for a User: File access, Keyboard shortcuts, Sign out | ✓ |
+| 21 | File access: status pill, the shared folders, Remove access, Share another folder | ✓ |
+| 22 | Search page · folders not shared: the reminder pill with Allow access | ✓ (its own wording for Denied) |
+| 23 | Search page · narrow window | ✓ logo only, filters wrap, the body un-indents |
+| 24 | Admin dashboard with the Management group and the account menu | ✓ everything from version 1 unchanged |
+| 25 | People: person, designation, access level, file access, last active, status, actions | ✓ |
+| 26 | Add a person: temporary password with Copy | ✓ plus Edit with Reset password |
+| 27 | Designations: Sample pill, access level dropdown, people count, Move up / Rename / Delete, Add a designation | ✓ |
+| 28 | Replace with approved list | ✓ ids kept, all approved, designations in use kept |
+| 29 | Access & roles: three cards, the matrix, sign-up rules | ✓ |
+| 30 | Settings · user search page with the live preview | ✓ |
+| 31 | Preview as user: the banner and Back to admin | ✓ |
+| 32 | Admin account menu | ✓ adds the preview and Settings (a menu is a popup, so the tour renders it on its own) |
+| 33 | Manager · read-only People | ✓ info bar, no Add person, no actions column |
+| 34–50 | Every version-1 screen | ✓ unchanged; re-checked with the screenshot tour after each phase |
+
+### Every new prototype interaction
+
+| Interaction | Status |
+|---|---|
+| Sign in validation: empty email, bad format, empty password, wrong pair, turned-off account | ✓ wording copied word for word |
+| Forgot password? shows the info bar | ✓ |
+| Keep me signed in survives a restart; signing out deletes the token | ✓ DPAPI, `SessionStore` |
+| Sign up: strength meter and its three hints, arrow keys between the account-type cards | ✓ |
+| Designation dropdown appears for User, admin code for Admin, info bar when no code is required | ✓ |
+| First admin needs no code | ✓ |
+| New account: FileAccess Pending, FirstRunPending, "Account created" toast, then the flow | ✓ |
+| The first-run dialog ignores clicks outside; Esc means Not Now | ✓ |
+| Not Now → Skipped plus its toast; Windows refusal → Denied; FirstRunPending always cleared | ✓ |
+| Granted folders are saved and indexed in the background, tagged with the owner | ✓ |
+| Remove access takes a folder's files out of that person's results at once | ✓ |
+| Quick filter chips toggle the type filter | ✓ |
+| Search as you type, ~60 ms debounce | ✓ |
+| Recent searches: on Enter, and 1.5 s after results settle; newest 8; only when the setting is on | ✓ |
+| 10 results, then More results | ✓ |
+| Close-match notice, no results, search unavailable | ✓ |
+| Summary panel messages for locked, offline, image, unsupported and oversized files | ✓ none mentions settings or limits |
+| Keywords search when clicked | ✓ |
+| Clicking the small logo returns to the home state | ✓ |
+| Users never see counts, indexing status, storage, drives, timings, benchmarks, the status chip, management or settings | ✓ |
+| Tray flyout for a User: "Running in the background" and "Open DriveSync" only | ✓ |
+| User keyboard: Ctrl+K, /, ?, Esc | ✓ |
+| Alt+1–9 steps through the pages the account may open | ✓ |
+| Management heading becomes a divider line when the rail is collapsed | ✓ |
+| A different person signing in never inherits the last one's query, filters or open summaries | ✓ |
+| People: search by name, email or designation; All / Admins / Managers / Users with counts | ✓ |
+| Turning off or deleting your own account is disabled | ✓ |
+| DriveSync always keeps one active admin: demote, turn off and delete are all blocked | ✓ with the prototype's messages, and enforced in the service |
+| Delete asks, removes the person's shared folders, and offers Undo for ~7 s | ✓ |
+| Designation access level applies at once, with the "N people are affected" toast | ✓ |
+| Rename requires a unique name and carries the Officially approved tick | ✓ |
+| Delete is blocked while in use (with Open People) and for the last designation; otherwise Undo | ✓ |
+| New designations reach the sign-up form straight away, in order | ✓ |
+| Replace list: trailing `*` is manager access, ids kept, all approved, in-use kept, the toast names them | ✓ |
+| Access & roles: live counts, the Manager card lists the manager designations | ✓ |
+| Admin column locked on, User column fixed, Manager editable except the search and admin-only rows | ✓ |
+| users_manage on turns on users_view; users_view off turns off users_manage | ✓ |
+| Require a code: the read-only field, Copy, New code (the old one stops working) | ✓ |
+| Ask new accounts for file access | ✓ |
+| Settings → User search page: three fields with a live mini preview, four switches, spacing, Preview | ✓ |
+| Every search-page setting changes the user page immediately | ✓ |
+| Preview the user search page, and Back to admin | ✓ |
+
+### Audit pass
+
+A second pass compared the prototype's new JavaScript line by line with the implementation, and the
+screenshot tour's output with the PDF page by page. Two gaps were found and closed:
+
+1. **The search bar did not stay put.** `.preview-banner` and `.find-bar` are `position: sticky` in
+   the design, so they stay at the top while results scroll under them. They were inside the scroller;
+   they now sit in their own rows above it.
+2. **The status chip navigated when it should not.** The prototype's chip is
+   `() => { if (canView('activity')) go('activity'); }`; it now does nothing for an account that may
+   not open Live activity, instead of redirecting elsewhere.
+
+The pass also proved the wiring behind the screens rather than their looks: `WorkflowTests` covers the
+admin code (including that a new code stops the old one working), the sign-up rules, manager
+permissions across a restart, every search-page setting, recent searches with the setting off,
+the remembered session in all four of its states, the first screen each access level lands on, and the
+three endings of the file-access flow. `SharedFolderTests` runs the real `IndexService` end to end:
+a folder someone approves is indexed under their account, only they see its files, removing it takes
+them out again, deleting the account takes its folders with it, and all of it survives a restart.
+The tour also flips every user-page setting and captures the result, so the settings are shown to
+drive the page rather than merely to exist.
+
+Nothing in the indexing core changed shape: every line the diff removes from `IndexEngine`,
+`IndexService` and `IndexStore` comes back as the same line with the owner parameter or column added.
+No scoring rule, tokeniser, bitset operation or scan path was touched.
+
+### Differences, and why
+
+1. **The prototype's example accounts are not shipped.** `sara.khan@example.org` and the rest have a password
+   written down in the design, so a release ships none of them. They are seeded only in a DEBUG build
+   started with `DRIVESYNC_DEMO_ACCOUNTS=1`, and the sign-in "try an example account" chips and the
+   People footnote about them appear only there. A normal first run starts empty, with the
+   first-admin bootstrap — which is what a real installation does.
+2. **Step 3 is the real Windows folder picker**, not the prototype's drawn Windows dialog, as pages 4
+   and 12 require. Each approved folder is then read once, so a folder Windows will not let DriveSync
+   read ends in "Access wasn't granted" rather than appearing to work.
+3. **No MSIX capability declaration.** DriveSync installs through Velopack, not as a packaged (MSIX)
+   app, so there is no `AppxManifest.xml` to put `broadFileSystemAccess` in. The case the capability
+   exists for — Windows refusing a folder because the File system privacy setting is off — is handled:
+   `FolderConsent.CanRead` catches it and the flow says which setting to check. If DriveSync is ever
+   packaged, add `<rescap:Capability Name="broadFileSystemAccess" />` to the manifest; nothing else
+   changes.
+4. **The visibility rule covers the advanced search page too.** The prototype filters only the user
+   search page, but the rule as specified is that *everyone* sees organisation folders plus their own
+   and never another person's private folders, so `SearchPage` passes the same `OwnerUserId`.
+5. **Alt+1–9 follows the allowed pages,** not fixed positions, so the numbers always match what the
+   rail is actually showing.
