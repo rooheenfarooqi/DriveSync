@@ -36,6 +36,9 @@ public static class FluentMenu
 
     public static bool IsOpen => _popup?.IsOpen == true;
 
+    /// <summary>The open menu's surface. A popup is its own window, so the screenshot tour renders this.</summary>
+    internal static FrameworkElement? OpenSurface => _popup?.Child as FrameworkElement;
+
     public static bool IsOpenFor(FrameworkElement anchor) =>
         (IsOpen && _anchor == anchor) || (_closedAnchor == anchor && (DateTime.Now - _closedAt).TotalMilliseconds < 200);
 
@@ -45,11 +48,14 @@ public static class FluentMenu
     }
 
     /// <summary>Opens a menu under <paramref name="anchor"/>, or at <paramref name="screenPoint"/> (a right-click).</summary>
-    public static void Show(FrameworkElement anchor, IReadOnlyList<MenuEntry> entries, Point? screenPoint = null, double minWidth = 200)
+    /// <param name="header">An optional block above the entries, such as the account menu's name and email.</param>
+    public static void Show(FrameworkElement anchor, IReadOnlyList<MenuEntry> entries, Point? screenPoint = null, double minWidth = 200,
+                            FrameworkElement? header = null)
     {
         Close();
         var list = new StackPanel();
         var buttons = new List<Button>();
+        if (header != null) list.Children.Add(header);
         foreach (MenuEntry entry in entries)
         {
             if (entry.IsSeparator)
@@ -132,7 +138,8 @@ public static class FluentMenu
         else
         {
             popup.Placement = PlacementMode.Bottom;
-            popup.HorizontalOffset = -18;
+            // A wide menu (the account menu) hangs from the anchor's right edge instead of its left.
+            popup.HorizontalOffset = minWidth > anchor.ActualWidth ? anchor.ActualWidth - minWidth + 18 : -18;
             popup.VerticalOffset = 0;
         }
 

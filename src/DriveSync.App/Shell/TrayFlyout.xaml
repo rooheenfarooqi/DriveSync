@@ -17,7 +17,7 @@
                     <TextBlock x:Name="StatusLine" Style="{StaticResource Faint}" />
                 </StackPanel>
             </StackPanel>
-            <Grid Margin="0,0,0,0">
+            <Grid x:Name="Details" Margin="0,0,0,0">
                 <Grid.RowDefinitions>
                     <RowDefinition /><RowDefinition /><RowDefinition />
                 </Grid.RowDefinitions>

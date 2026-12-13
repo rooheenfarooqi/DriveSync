@@ -6,6 +6,10 @@ obj/
 # Release builds (tools/build-installer.ps1)
 artifacts/
 
+# Local "dotnet publish" output: hundreds of MB of build files, never source
+publish/
+publish.OLD*/
+
 # Signing keys never go in the repo
 *.pfx
 *.p12

@@ -301,7 +301,8 @@ public partial class PreviewPane : UserControl
         var tokens = new WrapPanel();
         foreach (string t in Core.Indexing.Tokenizer.Tokens(f.Name).Distinct().Take(12))
         {
-            var chip = new Border { Height = 22, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(999), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 6, 6) };
+            var chip = new Border { Height = 22, Padding = new Thickness(10, 0, 10, 0), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 6, 6) };
+            PillShape.SetIsPill(chip, true);
             chip.SetResourceReference(Border.BackgroundProperty, "Layer2Brush");
             chip.SetResourceReference(Border.BorderBrushProperty, "StrokeBrush");
             chip.Child = Build.Mono(t, 11, "Text2Brush", trim: false);

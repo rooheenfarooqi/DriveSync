@@ -273,6 +273,40 @@ public class DropDown : Button
     }
 }
 
+/// <summary>
+/// Makes a Border a true pill: straight top and bottom with semicircular ends.
+///
+/// The design asks for border-radius 999px. CSS clamps that to half the shorter side, so a wide, short
+/// box becomes a pill. WPF instead scales each axis on its own, which turns the same box into an oval,
+/// so the radius is set here to half the measured height and kept in step as the element resizes.
+/// </summary>
+public static class PillShape
+{
+    public static readonly DependencyProperty IsPillProperty = DependencyProperty.RegisterAttached(
+        "IsPill", typeof(bool), typeof(PillShape), new PropertyMetadata(false, OnIsPillChanged));
+
+    public static bool GetIsPill(DependencyObject d) => (bool)d.GetValue(IsPillProperty);
+    public static void SetIsPill(DependencyObject d, bool value) => d.SetValue(IsPillProperty, value);
+
+    private static void OnIsPillChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not Border border) return;
+        border.SizeChanged -= OnSizeChanged;
+        if (!(bool)e.NewValue) return;
+        border.SizeChanged += OnSizeChanged;
+        Round(border);
+    }
+
+    private static void OnSizeChanged(object sender, SizeChangedEventArgs e) => Round((Border)sender);
+
+    /// <summary>Corner radius changes nothing about layout, so this never re-triggers the measure pass.</summary>
+    private static void Round(Border border)
+    {
+        double radius = border.ActualHeight / 2;
+        if (radius > 0) border.CornerRadius = new CornerRadius(radius);
+    }
+}
+
 /// <summary>Attached helpers for text boxes: placeholder text and the error state.</summary>
 public static class Field
 {

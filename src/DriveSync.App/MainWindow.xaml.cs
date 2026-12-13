@@ -7,6 +7,7 @@ using DriveSync.App.Controls;
 using DriveSync.App.Dialogs;
 using DriveSync.App.Pages;
 using DriveSync.App.Shell;
+using DriveSync.Core.Accounts;
 using DriveSync.Core.Indexing;
 
 namespace DriveSync.App;
@@ -21,11 +22,12 @@ public enum LayoutBand { Wide, Medium, Narrow, Tiny } // ≥1180, 920–1180, 72
 /// </summary>
 public partial class MainWindow : Window
 {
-    private static readonly string[] PageOrder = { "home", "search", "folders", "activity", "benchmarks", "preferences" };
     private static readonly Dictionary<string, string> PageTitles = new()
     {
         ["home"] = "Home", ["search"] = "Search", ["folders"] = "Indexed folders",
-        ["activity"] = "Live activity", ["benchmarks"] = "Benchmarks", ["preferences"] = "Settings",
+        ["activity"] = "Live activity", ["benchmarks"] = "Benchmarks",
+        ["users"] = "People", ["designations"] = "Designations", ["access"] = "Access & roles",
+        ["preferences"] = "Settings",
     };
 
     private readonly Dictionary<string, FrameworkElement> _pages = new();
@@ -36,6 +38,12 @@ public partial class MainWindow : Window
     private bool _trayHintShown;
     private int _unseen;
     private bool _navCollapsed;
+    private AuthPage? _auth;
+    private FindPage? _find;
+
+    /// <summary>Which account the user search page was last built for, so one person's query, filters
+    /// and open summaries never carry over to the next.</summary>
+    private int _findUserId;
 
     public ToastHost Toasts { get; }
     public DialogHost Dialogs { get; }
@@ -64,6 +72,12 @@ public partial class MainWindow : Window
         s.ActivityAdded += ev => Dispatcher.BeginInvoke(() => OnActivity(ev));
         s.Notify += n => Dispatcher.BeginInvoke(() => Toasts.Show(n));
 
+        AccountService accounts = App.Accounts;
+        accounts.AccessChanged += () => Dispatcher.BeginInvoke(ReapplyAccess);
+        accounts.SessionChanged += () => Dispatcher.BeginInvoke(UpdateAccountButton);
+        accounts.SearchPageChanged += () => Dispatcher.BeginInvoke(() => _find?.Refresh());
+        accounts.GrantsChanged += _ => Dispatcher.BeginInvoke(() => _find?.Refresh());
+
         _tick.Tick += (_, _) =>
         {
             UpdateChrome();
@@ -79,6 +93,207 @@ public partial class MainWindow : Window
     }
 
     public FrameworkElement? FindPage(string key) => _pages.TryGetValue(key, out FrameworkElement? p) ? p : null;
+
+    // ==================================================================
+    // The three shells: sign in, the user search page, the full window
+    // ==================================================================
+
+    /// <summary>Shows whichever shell the signed-in account belongs in, and routes inside it.</summary>
+    public void ApplyMode()
+    {
+        ShellMode mode = Session.Mode;
+        // The title bar stays; only the body below it changes.
+        StaffBody.Visibility = mode == ShellMode.Staff ? Visibility.Visible : Visibility.Collapsed;
+        AuthHost.Visibility = mode == ShellMode.Auth ? Visibility.Visible : Visibility.Collapsed;
+        FindHost.Visibility = mode == ShellMode.User ? Visibility.Visible : Visibility.Collapsed;
+
+        // A User never sees the indexing status chip; neither does a manager without the dashboard.
+        StatusChip.Visibility = mode == ShellMode.Staff && Session.Can(Permissions.Dashboard) && Band != LayoutBand.Tiny
+            ? Visibility.Visible : Visibility.Collapsed;
+        UpdateAccountButton();
+
+        switch (mode)
+        {
+            case ShellMode.Auth:
+                ShowAuth();
+                break;
+            case ShellMode.User:
+                ShowFind();
+                break;
+            default:
+                ApplyNavPermissions();
+                if (CurrentPage.Length == 0 || !Session.CanView(CurrentPage)) Navigate(Session.FirstAllowedPage);
+                else { CrumbText.Text = PageTitles[CurrentPage]; Crumb.Visibility = Band == LayoutBand.Tiny ? Visibility.Collapsed : Visibility.Visible; }
+                break;
+        }
+    }
+
+    /// <summary>Re-applies what the signed-in account may see. Called whenever a permission changes.</summary>
+    public void ReapplyAccess()
+    {
+        if (Session.Mode != ShellMode.Staff) { ApplyMode(); return; }
+        ApplyNavPermissions();
+        if (CurrentPage.Length > 0 && !Session.CanView(CurrentPage))
+        {
+            // The page they are on is no longer allowed: move them to the first one that is.
+            Navigate(Session.FirstAllowedPage);
+            Toasts.Show(new Notice(NoticeKind.Info, "Your access changed", "You've been moved to a screen you can still open.", Milliseconds: 4000));
+        }
+        UpdateChrome();
+        UpdateAccountButton();
+    }
+
+    private void ApplyNavPermissions()
+    {
+        foreach (NavItem item in NavItems.Children.OfType<NavItem>().Append(NavSettings))
+            item.Visibility = Session.CanView((string)item.Tag) ? Visibility.Visible : Visibility.Collapsed;
+        NavManagement.Visibility = new[] { "users", "designations", "access" }.Any(Session.CanView)
+            ? Visibility.Visible : Visibility.Collapsed;
+        Mini.Visibility = Session.Can(Permissions.Dashboard) && Band != LayoutBand.Tiny ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowAuth()
+    {
+        if (_auth == null)
+        {
+            _auth = new AuthPage();
+            _auth.CrumbChanged += () => CrumbText.Text = _auth!.Crumb;
+            _auth.OnBand(Band);
+            AuthHost.Children.Add(_auth);
+            _auth.ShowSignIn();
+        }
+        // The sign-in screen has no navigation, status chip or account button.
+        CrumbText.Text = _auth.Crumb;
+        Crumb.Visibility = Band == LayoutBand.Tiny ? Visibility.Collapsed : Visibility.Visible;
+        Motion.Enter(_auth);
+    }
+
+    private void ShowFind()
+    {
+        if (_find == null)
+        {
+            _find = new FindPage();
+            _find.OnBand(Band);
+            FindHost.Children.Add(_find);
+        }
+        int me = Session.Me?.Id ?? 0;
+        if (me != _findUserId)
+        {
+            _find.Reset();
+            _findUserId = me;
+        }
+        // A User's title bar carries no breadcrumb: the page is the whole app.
+        Crumb.Visibility = Visibility.Collapsed;
+        _find.Refresh();
+        Motion.Enter(_find);
+        _find.FocusSearch();
+    }
+
+    /// <summary>Called by the search-page settings and the file-access dialogs.</summary>
+    public void RefreshUserSearchPage() => _find?.Refresh();
+
+    /// <summary>Signed in: route by access level and show the welcome toast or start the file-access flow.</summary>
+    public void AfterSignIn(UserRecord user, bool justCreated)
+    {
+        _find?.Reset();
+        if (justCreated)
+            Toasts.Show(new Notice(NoticeKind.Ok, "Account created", $"Signed in as {user.FullName}.", Milliseconds: 2600));
+
+        // A new account, or one an admin made, is asked for file access before anything else.
+        if (user.FirstRunPending && App.Accounts.Signup.AskForFileAccess)
+        {
+            ApplyMode();
+            FileAccessFlow.Start(user, firstRun: true);
+            return;
+        }
+        EnterApp();
+        if (!justCreated)
+            Toasts.Show(new Notice(NoticeKind.Ok, $"Welcome back, {user.FirstName}", Milliseconds: 2400));
+    }
+
+    /// <summary>Lands on the first screen this account may open (the search page for a User).</summary>
+    public void EnterApp()
+    {
+        App.Accounts.SetPreviewUserPage(false);
+        CurrentPage = Session.Mode == ShellMode.Staff ? "" : CurrentPage;
+        ApplyMode();
+    }
+
+    public void SignOut()
+    {
+        App.Accounts.SignOut();
+        _find?.Reset();
+        _findUserId = 0;
+        _pages.Clear();
+        PageHost.Children.Clear();
+        CurrentPage = "";
+        _auth?.ShowSignIn();
+        ApplyMode();
+        Toasts.Show(new Notice(NoticeKind.Info, "Signed out", Milliseconds: 2200));
+    }
+
+    public void PreviewUserPage()
+    {
+        App.Accounts.SetPreviewUserPage(true);
+        _find?.Reset();
+        ApplyMode();
+    }
+
+    public void StopPreviewingUserPage()
+    {
+        App.Accounts.SetPreviewUserPage(false);
+        ApplyMode();
+    }
+
+    private void Account_Click(object sender, RoutedEventArgs e) => AccountMenu.Show(AccountButton);
+
+    // ---- hooks used only by the screenshot tour (see Shell/RoleTour.cs) ----
+
+    internal void ShowSignUpForTour() => _auth?.ShowSignUp();
+    internal void PickSignUpRoleForTour(UserRole role) => _auth?.PickRoleForTour(role);
+    internal void SubmitSignUpForTour() => _auth?.SubmitForTour();
+    internal void SetFindQueryForTour(string query) => _find?.SetQueryForTour(query);
+    internal void OpenFirstSummaryForTour() => _find?.OpenFirstSummaryForTour();
+    internal void OpenAccountMenuForTour() => AccountMenu.Show(AccountButton);
+
+    internal void CollapseNavForTour(bool collapsed)
+    {
+        _navCollapsed = collapsed;
+        ApplyNavWidth(animate: false);
+    }
+    internal void FillSignInForTour(string email, string password) => _auth?.FillSignInForTour(email, password);
+    internal void ShowAccessStepForTour(string step) => FileAccessFlow.ShowStepForTour(step);
+
+    internal void ClickDialogButtonForTour(string label)
+    {
+        if (FindButton(DialogSurface, label) is { } button) button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
+
+    private static System.Windows.Controls.Button? FindButton(DependencyObject root, string label)
+    {
+        if (root is System.Windows.Controls.Button b && Equals(b.Content, label)) return b;
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            if (FindButton(System.Windows.Media.VisualTreeHelper.GetChild(root, i), label) is { } found) return found;
+        return null;
+    }
+
+    internal void ScrollSettingsToForTour(string section)
+    {
+        if (_pages.TryGetValue("preferences", out FrameworkElement? page) && page is SettingsPage settings)
+            settings.ScrollToForTour(section);
+    }
+
+    private void UpdateAccountButton()
+    {
+        UserRecord? me = Session.Me;
+        AccountButton.Visibility = me == null ? Visibility.Collapsed : Visibility.Visible;
+        if (me == null) return;
+        AccountAvatar.Initials = me.Initials;
+        AccountAvatar.Email = me.Email;
+        AccountName.Text = me.FirstName;
+        AccountName.Visibility = Band == LayoutBand.Tiny ? Visibility.Collapsed : Visibility.Visible;
+        System.Windows.Automation.AutomationProperties.SetName(AccountButton, $"Account menu for {me.FullName}");
+    }
 
     private IPage? CurrentPageObject => _pages.TryGetValue(CurrentPage, out FrameworkElement? p) ? p as IPage : null;
 
@@ -107,8 +322,30 @@ public partial class MainWindow : Window
         CurrentPageObject?.OnDataChanged();
         Task.Run(Core.Parsing.PreviewService.WarmUp);
         Updater.Start();
-        if (!s.Settings.Onboarded && !ScreenshotTour.Active)
+        if (!s.Settings.Onboarded && !ScreenshotTour.Active && Session.Mode == ShellMode.Staff && Session.Can(Permissions.Folders))
             Dispatcher.BeginInvoke(() => OnboardingDialog.Show(firstRun: true), DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// Once the saved index is in memory, folders people shared that aren't indexed yet are picked up
+    /// and scanned in the background, so a grant always matches an indexed folder after a restart.
+    /// </summary>
+    public void AfterIndexReady()
+    {
+        // A remembered session whose account never answered the file-access question is asked now.
+        if (Session.Me is { FirstRunPending: true } pending && App.Accounts.Signup.AskForFileAccess && !ScreenshotTour.Active)
+            Dispatcher.BeginInvoke(() => FileAccessFlow.Start(pending, firstRun: true), DispatcherPriority.Background);
+
+        var known = App.Service.Folders.ToDictionary(f => f.Path, f => f, StringComparer.OrdinalIgnoreCase);
+        foreach (IGrouping<int, FolderGrant> byUser in App.Accounts.AllGrants().GroupBy(g => g.UserId))
+        {
+            var missing = byUser.Where(g => !known.ContainsKey(g.FolderPath)).Select(g => g.FolderPath).ToList();
+            if (missing.Count == 0) continue;
+            UserRecord? owner = App.Accounts.Users.FirstOrDefault(u => u.Id == byUser.Key);
+            if (owner == null) continue;
+            App.Service.AddSharedFolders(owner.Id, owner.FirstName, missing);
+        }
+        if (Session.Mode == ShellMode.User) _find?.Refresh();
     }
 
     public bool ApplyHotkey(string combo, bool announce)
@@ -128,7 +365,11 @@ public partial class MainWindow : Window
 
     public void Navigate(string page, bool focusSearch = false)
     {
+        if (Session.Mode != ShellMode.Staff) { ApplyMode(); return; }
         if (!PageTitles.ContainsKey(page)) page = "home";
+        // Opening a screen this account can't use sends them to the first one they can.
+        if (!Session.CanView(page)) page = Session.FirstAllowedPage;
+        if (!PageTitles.ContainsKey(page)) { ApplyMode(); return; }
         bool changed = CurrentPage != page;
         if (!_pages.TryGetValue(page, out FrameworkElement? view))
         {
@@ -138,6 +379,9 @@ public partial class MainWindow : Window
                 "folders" => new FoldersPage(),
                 "activity" => new ActivityPage(),
                 "benchmarks" => new BenchmarksPage(),
+                "users" => new PeoplePage(),
+                "designations" => new DesignationsPage(),
+                "access" => new AccessPage(),
                 "preferences" => new SettingsPage(),
                 _ => new HomePage(),
             };
@@ -177,7 +421,11 @@ public partial class MainWindow : Window
         Navigate(page, focusSearch: page == "search");
     }
 
-    private void StatusChip_Click(object sender, RoutedEventArgs e) => Navigate("activity");
+    private void StatusChip_Click(object sender, RoutedEventArgs e)
+    {
+        // The chip only shows for an account that may see the dashboard, and only opens what it may open.
+        if (Session.CanView("activity")) Navigate("activity");
+    }
 
     private void Burger_Click(object sender, RoutedEventArgs e)
     {
@@ -198,9 +446,10 @@ public partial class MainWindow : Window
             item.Collapsed = collapsed;
             item.Margin = new Thickness(0, 0, 0, item == NavSettings ? 0 : 2);
         }
+        NavManagement.Collapsed = collapsed;
         Motion.To(Mini, OpacityProperty, collapsed ? 0 : 1, 200);
         Mini.IsHitTestVisible = !collapsed;
-        Mini.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
+        Mini.Visibility = tiny || !Session.Can(Permissions.Dashboard) ? Visibility.Collapsed : Visibility.Visible;
         string label = _navCollapsed ? "Expand navigation" : "Collapse navigation";
         Burger.ToolTip = label;
         System.Windows.Automation.AutomationProperties.SetName(Burger, label);
@@ -212,6 +461,12 @@ public partial class MainWindow : Window
 
     public void UpdateChrome()
     {
+        // Indexing status is for admins and managers only; a User's window shows none of it.
+        if (Session.Mode != ShellMode.Staff || !Session.Can(Permissions.Dashboard))
+        {
+            _tray?.SetStatus(Session.Mode == ShellMode.Staff ? App.Service.StatusText : "Running in the background");
+            return;
+        }
         IndexService s = App.Service;
         JobInfo? job = s.Job;
         string text = s.StatusText;
@@ -276,6 +531,21 @@ public partial class MainWindow : Window
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys mods = Keyboard.Modifiers;
 
+        // The sign-in screen has no shortcuts of its own.
+        if (Session.Mode == ShellMode.Auth) return;
+
+        // A User only gets Ctrl+K / "/" to reach the search box, ? for the shortcut list and Esc.
+        if (Session.Mode == ShellMode.User)
+        {
+            if (mods == ModifierKeys.Control && key == Key.K)
+            {
+                Restore();
+                _find?.FocusSearch();
+                e.Handled = true;
+            }
+            return;
+        }
+
         if (mods == ModifierKeys.Control && key == Key.K)
         {
             Navigate("search", focusSearch: true);
@@ -283,12 +553,15 @@ public partial class MainWindow : Window
         }
         else if (mods == ModifierKeys.Control && key == Key.OemComma)
         {
-            Navigate("preferences");
+            if (Session.CanView("preferences")) Navigate("preferences");
             e.Handled = true;
         }
-        else if (mods == ModifierKeys.Alt && key >= Key.D1 && key <= Key.D6)
+        else if (mods == ModifierKeys.Alt && key >= Key.D1 && key <= Key.D9)
         {
-            Navigate(PageOrder[key - Key.D1], focusSearch: key == Key.D2);
+            // Alt+1–9 steps through the pages this account is allowed to see, in rail order.
+            IReadOnlyList<string> allowed = Session.AllowedPages;
+            int index = key - Key.D1;
+            if (index < allowed.Count) Navigate(allowed[index], focusSearch: allowed[index] == "search");
             e.Handled = true;
         }
         else if (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C && CurrentPage == "search")
@@ -305,6 +578,13 @@ public partial class MainWindow : Window
     private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         if (Dialogs.IsOpen || FluentMenu.IsOpen || Typing) return;
+        if (Session.Mode == ShellMode.Auth) return;
+        if (Session.Mode == ShellMode.User)
+        {
+            if (e.Text == "/") { _find?.FocusSearch(); e.Handled = true; }
+            else if (e.Text == "?") { ShortcutsDialog.Show(); e.Handled = true; }
+            return;
+        }
         if (e.Text == "/")
         {
             Navigate("search", focusSearch: true);
@@ -320,7 +600,8 @@ public partial class MainWindow : Window
     private void OnHotkey()
     {
         Restore();
-        Navigate("search", focusSearch: true);
+        if (Session.Mode == ShellMode.User) _find?.FocusSearch();
+        else if (Session.Mode == ShellMode.Staff && Session.CanView("search")) Navigate("search", focusSearch: true);
     }
 
     // ==================================================================
@@ -352,11 +633,14 @@ public partial class MainWindow : Window
         if (band == Band && NavHost.Width > 0 && IsLoaded) return;
         Band = band;
         bool tiny = band == LayoutBand.Tiny;
-        Crumb.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
+        Crumb.Visibility = tiny || Session.Mode == ShellMode.User ? Visibility.Collapsed : Visibility.Visible;
         StatusText.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
         foreach (Button b in CaptionButtons.Children.OfType<Button>()) b.Width = tiny ? 40 : 46;
         ApplyNavWidth(animate: false);
         foreach (FrameworkElement page in _pages.Values) ((IPage)page).OnBand(band);
+        _auth?.OnBand(band);
+        _find?.OnBand(band);
+        UpdateAccountButton();
         BandChanged?.Invoke(band);
     }
 

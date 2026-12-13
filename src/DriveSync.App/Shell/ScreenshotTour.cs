@@ -27,6 +27,15 @@ public static class ScreenshotTour
     public static async Task RunAsync(MainWindow window)
     {
         Directory.CreateDirectory(Folder!);
+        // The tour needs an account: version 2 opens on Sign in. The first admin needs no code.
+        if (App.Accounts.Current == null)
+        {
+            Core.Accounts.UserRecord tourAdmin = App.Accounts.NeedsFirstAdmin
+                ? App.Accounts.SignUp("Tour Admin", "tour@example.org", "drivesync1", Core.Accounts.UserRole.Admin, null)
+                : App.Accounts.Users[0];
+            App.Accounts.CompleteFileAccess(tourAdmin, Core.Accounts.FileAccessState.Skipped);
+            window.EnterApp();
+        }
         IndexService s = App.Service;
         string? folder = Environment.GetEnvironmentVariable("DRIVESYNC_TOUR_FOLDER");
         if (s.Folders.Count == 0 && folder != null)

@@ -218,7 +218,7 @@ public sealed class IndexService : IDisposable
         List<ScanDir>? dirs = await Task.Run(_store.LoadIndex);
         if (dirs != null)
         {
-            IndexEngine engine = await Task.Run(() => IndexEngine.Build(dirs, RootNames()));
+            IndexEngine engine = await Task.Run(() => IndexEngine.Build(dirs, RootNames(), rootOwners: RootOwners()));
             lock (_applyLock) _engine = engine;
             if (LastBuildMs == 0) LastBuildMs = engine.BuildMs;
         }
@@ -265,12 +265,14 @@ public sealed class IndexService : IDisposable
         Id = r.Id, Name = r.Name, Path = r.Path, Paused = r.Paused, IncludeSubfolders = r.IncludeSubfolders,
         Types = string.IsNullOrEmpty(r.Types) ? null : r.Types.Split(',').Select(Enum.Parse<TypeGroup>).ToHashSet(),
         Added = new DateTime(r.Added), LastScan = r.LastScan > 0 ? new DateTime(r.LastScan) : null,
+        OwnerUserId = r.OwnerUserId,
     };
 
     private static RootRecord ToRecord(IndexedFolder f) => new()
     {
         Id = f.Id, Name = f.Name, Path = f.Path, Paused = f.Paused, IncludeSubfolders = f.IncludeSubfolders,
         Types = f.Types == null ? "" : string.Join(',', f.Types), Added = f.Added.Ticks, LastScan = f.LastScan?.Ticks ?? 0,
+        OwnerUserId = f.OwnerUserId,
     };
 
     private void SaveRoots()
@@ -283,6 +285,18 @@ public sealed class IndexService : IDisposable
     private Dictionary<int, string> RootNames()
     {
         lock (_gate) return _folders.ToDictionary(f => f.Id, f => f.Name);
+    }
+
+    /// <summary>Which account shared each indexed folder, for the search visibility rule. 0 means everyone.</summary>
+    private Dictionary<int, int> RootOwners()
+    {
+        lock (_gate) return _folders.ToDictionary(f => f.Id, f => f.OwnerUserId);
+    }
+
+    /// <summary>Folders everyone can search plus the ones this person shared. Used by the user search page's Location filter.</summary>
+    public IReadOnlyList<IndexedFolder> FoldersVisibleTo(int userId)
+    {
+        lock (_gate) return _folders.Where(f => f.OwnerUserId == 0 || f.OwnerUserId == userId).ToList();
     }
 
     private int NextFolderId()
@@ -498,7 +512,7 @@ public sealed class IndexService : IDisposable
             !drop.Contains(root) &&
             !(targetIds.Contains(root) && (subtree == null || ExclusionRules.IsSameOrInside(path, subtree))), newPaths);
         all.AddRange(scanned);
-        IndexEngine built = await Task.Run(() => IndexEngine.Build(all, RootNames(), p => Report(job, JobStage.Index, p)), ct);
+        IndexEngine built = await Task.Run(() => IndexEngine.Build(all, RootNames(), p => Report(job, JobStage.Index, p), RootOwners()), ct);
         built.MarkNew(newPaths);
         lock (_applyLock)
         {
@@ -567,8 +581,13 @@ public sealed class IndexService : IDisposable
         return TryRunJob($"Scanning {folder.Name}", id, (job, ct) => ScanAsync(job, ct, new[] { folder }), quietWhenBusy);
     }
 
-    /// <summary>Adds an indexed folder and scans it. Folders inside it (<paramref name="merges"/>) are merged into it.</summary>
-    public Task<JobOutcome>? TryAddFolder(string path, string? name, bool includeSubfolders, IReadOnlySet<TypeGroup>? types, IReadOnlyList<IndexedFolder>? merges = null)
+    /// <summary>
+    /// Adds an indexed folder and scans it. Folders inside it (<paramref name="merges"/>) are merged into it.
+    /// <paramref name="ownerUserId"/> tags a folder one person shared through the file-access flow, so only
+    /// that person sees its files; 0 adds an organisation folder everyone can search.
+    /// </summary>
+    public Task<JobOutcome>? TryAddFolder(string path, string? name, bool includeSubfolders, IReadOnlySet<TypeGroup>? types,
+                                          IReadOnlyList<IndexedFolder>? merges = null, int ownerUserId = 0)
     {
         lock (_gate)
         {
@@ -586,6 +605,7 @@ public sealed class IndexService : IDisposable
             IncludeSubfolders = includeSubfolders,
             Types = types == null || types.Count == FileKinds.AllGroups.Length - 1 ? null : types,
             Added = DateTime.Now,
+            OwnerUserId = ownerUserId,
         };
         var mergeIds = merges?.Select(m => m.Id).ToList() ?? new List<int>();
         lock (_gate)
@@ -700,6 +720,64 @@ public sealed class IndexService : IDisposable
         IndexChanged?.Invoke();
         RaiseStatus(force: true);
     }
+
+    // ==================================================================
+    // Folders people share through the file-access flow
+    // ==================================================================
+
+    /// <summary>
+    /// Adds the folders a person approved in the file-access flow and indexes them in the background,
+    /// tagged with their account so only they see the files. Folders already indexed are left alone.
+    /// </summary>
+    public Task<JobOutcome>? AddSharedFolders(int ownerUserId, string ownerFirstName, IReadOnlyList<string> paths)
+    {
+        var added = new List<IndexedFolder>();
+        lock (_gate)
+        {
+            int next = _folders.Count == 0 ? 1 : _folders.Max(f => f.Id) + 1;
+            foreach (string path in paths)
+            {
+                if (_folders.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))) continue;
+                added.Add(new IndexedFolder
+                {
+                    Id = next++,
+                    Name = $"{FolderRules.DefaultName(path)} ({ownerFirstName})",
+                    Path = path,
+                    Added = DateTime.Now,
+                    OwnerUserId = ownerUserId,
+                });
+            }
+            _folders.AddRange(added);
+        }
+        if (added.Count == 0) return null;
+        SaveRoots();
+        FoldersChanged?.Invoke();
+        var targets = added.Where(f => Directory.Exists(f.Path)).ToList();
+        if (targets.Count == 0) return null;
+        return TryRunJob("Adding your folders", null, (job, ct) => ScanAsync(job, ct, targets), quietWhenBusy: true);
+    }
+
+    /// <summary>Takes one shared folder out of the index, so its files leave that person's results at once.</summary>
+    public void RemoveSharedFolder(int ownerUserId, string path)
+    {
+        IndexedFolder? folder;
+        lock (_gate)
+            folder = _folders.FirstOrDefault(f => f.OwnerUserId == ownerUserId && string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (folder != null) RemoveFolder(folder.Id);
+    }
+
+    /// <summary>Every folder a person shared leaves the index when their account is deleted.</summary>
+    public List<IndexedFolder> RemoveFoldersOwnedBy(int ownerUserId)
+    {
+        List<IndexedFolder> owned;
+        lock (_gate) owned = _folders.Where(f => f.OwnerUserId == ownerUserId).ToList();
+        foreach (IndexedFolder f in owned) RemoveFolder(f.Id);
+        return owned;
+    }
+
+    /// <summary>Undo of a delete: the folders that person had shared come back and are scanned again.</summary>
+    public void RestoreFoldersOwnedBy(int ownerUserId, string ownerFirstName, IReadOnlyList<string> paths) =>
+        AddSharedFolders(ownerUserId, ownerFirstName, paths);
 
     public void SetWatching(bool on)
     {
