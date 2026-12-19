@@ -90,6 +90,9 @@ public static class ThemeManager
 
     public static Brush Res(string key) => (Brush)Application.Current.Resources[key];
 
+    /// <summary>One of the theme's font families ("FontBody", "FontDisplay", "FontMono"), for drawn text.</summary>
+    public static FontFamily Font(string key) => (FontFamily)Application.Current.Resources[key];
+
     public static Color TypeColor(FileKind kind) => (Color)Application.Current.Resources[kind switch
     {
         FileKind.Doc => "TypeDocColor",

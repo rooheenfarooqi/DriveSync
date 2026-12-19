@@ -219,7 +219,7 @@ public partial class SearchPage : UserControl, IPage
     private void RefreshFolderOptions()
     {
         var options = new List<DropOption> { new("all", "All drives") };
-        options.AddRange(S.Folders.Select(f => new DropOption(f.Id, f.Name)));
+        options.AddRange(Session.VisibleFolders.Select(f => new DropOption(f.Id, Session.FolderLabel(f))));
         if (_browsedPath != null) options.Add(new DropOption(_browsedPath, Path.GetFileName(_browsedPath.TrimEnd('\\')) is { Length: > 0 } n ? n : _browsedPath));
         if (_folder is int id && S.FolderOf(id) == null) _folder = "all";
         FolderFilter.SetOptions(options, _folder);
@@ -259,6 +259,9 @@ public partial class SearchPage : UserControl, IPage
         },
         Sort = _sort,
         Take = _shown,
+        // Folders a person shared belong to that account: everyone sees the organisation folders plus
+        // their own, never anyone else's.
+        OwnerUserId = Session.SearchOwnerId,
     };
 
     private async void RunSearch(bool commit = false, bool quietSelect = false, bool keepScroll = false)

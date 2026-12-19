@@ -270,7 +270,8 @@ public sealed class FoldersPage : UserControl, IPage
             System.Windows.Automation.AutomationProperties.SetName(close, $"Remove {x}");
             close.Click += (_, _) => RemoveExclusion(pattern);
             row.Children.Add(close);
-            var chip = new Border { Child = row, Height = 26, Padding = new Thickness(10, 0, 4, 0), CornerRadius = new CornerRadius(999), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 8, 8) };
+            var chip = new Border { Child = row, Height = 26, Padding = new Thickness(10, 0, 4, 0), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 8, 8) };
+            PillShape.SetIsPill(chip, true);
             chip.SetResourceReference(Border.BackgroundProperty, "Layer2Brush");
             chip.SetResourceReference(Border.BorderBrushProperty, "StrokeBrush");
             _exclusions.Children.Add(chip);

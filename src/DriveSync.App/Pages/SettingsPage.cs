@@ -20,7 +20,8 @@ public sealed class SettingsPage : UserControl, IPage
     private static readonly (string Key, string Label, string Icon)[] Sections =
     {
         ("general", "General", "i-gear"), ("indexing", "Indexing", "i-db"), ("searchp", "Search & preview", "i-search"),
-        ("privacy", "Privacy & data", "i-shield"), ("appearance", "Appearance", "i-palette"), ("about", "About", "i-info"),
+        ("privacy", "Privacy & data", "i-shield"), ("appearance", "Appearance", "i-palette"),
+        ("userpage", "User search page", "i-search"), ("about", "About", "i-info"),
     };
 
     private readonly Grid _layout = new();
@@ -110,6 +111,9 @@ public sealed class SettingsPage : UserControl, IPage
         _navScroll.Margin = narrow ? new Thickness(0, 0, 0, 12) : new Thickness(0);
         if (Content is Grid root) root.Margin = band == LayoutBand.Tiny ? new Thickness(16, 16, 16, 0) : new Thickness(32, 24, 32, 0);
     }
+
+    /// <summary>Screenshot tour only: scrolls a section into view.</summary>
+    internal void ScrollToForTour(string section) => ScrollTo(section);
 
     /// <summary>"Change limit" from the preview: scroll to Largest file to summarize and focus it.</summary>
     public void FocusMaxParse()
@@ -280,6 +284,9 @@ public sealed class SettingsPage : UserControl, IPage
                 Toggle("Reduce motion", Set.ReduceMotion, on => { S.UpdateSettings(s => s.ReduceMotion = on); ThemeManager.SetReduceMotion(on); })),
             Row("i-outline", "Compact result rows", "Fits more results on screen.",
                 Toggle("Compact result rows", Set.CompactRows, on => { S.UpdateSettings(s => s.CompactRows = on); ThemeManager.SetCompact(on); })));
+
+        // ---- User search page (what People with the User role see) ----
+        Section("userpage", "User search page", SearchPageSettings.Rows(Row, RowRaw));
 
         // ---- About ----
         var about = new StackPanel { Orientation = Orientation.Horizontal };

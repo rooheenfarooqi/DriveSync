@@ -25,6 +25,12 @@ public sealed class SearchRequest
     /// <summary>How many of the best matches to return in order.</summary>
     public int Take { get; init; } = 100;
 
+    /// <summary>
+    /// Who is searching. Folders one person shared only show up for that person; organisation folders
+    /// show up for everyone. 0 means no restriction (the admin and manager search page).
+    /// </summary>
+    public int OwnerUserId { get; init; }
+
     public bool HasFilters => Type != TypeGroup.All || RootId >= 0 || ScopePath != null || ModifiedSince > 0;
 }
 
@@ -75,6 +81,9 @@ public sealed class IndexEngine
     // ---- folders ----
     private string[] _dirPath;
     private int[] _dirParent, _dirRoot, _dirFileStart, _dirSubEnd, _dirSubFileEnd;
+
+    /// <summary>The account each folder belongs to; 0 for an organisation folder. One lookup per candidate.</summary>
+    private int[] _dirOwner;
     private byte[] _dirDepth;
     private bool[] _dirDead;
     private int _dirCount;
@@ -130,6 +139,7 @@ public sealed class IndexEngine
         _dirPath = new string[dirCap];
         _dirParent = new int[dirCap];
         _dirRoot = new int[dirCap];
+        _dirOwner = new int[dirCap];
         _dirFileStart = new int[dirCap];
         _dirSubEnd = new int[dirCap];
         _dirSubFileEnd = new int[dirCap];
@@ -170,7 +180,9 @@ public sealed class IndexEngine
     /// </summary>
     /// <param name="rootNames">Display names of indexed folders; their words become searchable too.</param>
     /// <param name="progress">Called with 0..1 as the build advances.</param>
-    public static IndexEngine Build(List<ScanDir> dirs, IReadOnlyDictionary<int, string> rootNames, Action<double>? progress = null)
+    /// <param name="rootOwners">Which account shared each indexed folder; missing or 0 means everyone can see it.</param>
+    public static IndexEngine Build(List<ScanDir> dirs, IReadOnlyDictionary<int, string> rootNames, Action<double>? progress = null,
+                                    IReadOnlyDictionary<int, int>? rootOwners = null)
     {
         var clock = Stopwatch.StartNew();
 
@@ -219,6 +231,7 @@ public sealed class IndexEngine
             string path = unique[d].Path;
             engine._dirPath[d] = path;
             engine._dirRoot[d] = unique[d].RootId;
+            engine._dirOwner[d] = rootOwners != null && rootOwners.TryGetValue(unique[d].RootId, out int owner) ? owner : 0;
             dirByPath[path] = d;
             string? parentPath = Path.GetDirectoryName(path);
             int parent = parentPath != null && dirByPath.TryGetValue(parentPath, out int p) ? p : -1;
@@ -359,7 +372,7 @@ public sealed class IndexEngine
                         string[] dirTok, int[] dirTokStart, int[] dirPost, List<string> extNames, Dictionary<string, ushort> extIds)
     {
         _rootNames = shell._rootNames;
-        _dirPath = shell._dirPath; _dirParent = shell._dirParent; _dirRoot = shell._dirRoot;
+        _dirPath = shell._dirPath; _dirParent = shell._dirParent; _dirRoot = shell._dirRoot; _dirOwner = shell._dirOwner;
         _dirFileStart = shell._dirFileStart; _dirSubEnd = shell._dirSubEnd; _dirSubFileEnd = shell._dirSubFileEnd;
         _dirDepth = shell._dirDepth; _dirDead = shell._dirDead; _dirCount = shell._dirCount; _baseDirs = shell._baseDirs;
         _dirByPath = shell._dirByPath;
@@ -603,6 +616,10 @@ public sealed class IndexEngine
             }
             long since = request.ModifiedSince;
 
+            // Per-account visibility: organisation folders are for everyone, a folder someone shared is
+            // only for them. One array lookup inside the filter below, never a second pass over results.
+            int owner = request.OwnerUserId;
+
             // --- terms ---
             foreach (string term in query.Terms)
             {
@@ -638,6 +655,11 @@ public sealed class IndexEngine
                 if (!kindOk[(int)_kind[id]]) return false;
                 if (extFilter >= 0 && _ext[id] != extFilter) return false;
                 if (since > 0 && _modified[id] < since) return false;
+                if (owner != 0)
+                {
+                    int fileOwner = _dirOwner[_fileDir[id]];
+                    if (fileOwner != 0 && fileOwner != owner) return false;
+                }
                 return true;
             }
 
@@ -842,6 +864,11 @@ public sealed class IndexEngine
                 if (Bits.Get(_dead, id) || !kindOk[(int)_kind[id]]) continue;
                 if (extFilter >= 0 && _ext[id] != extFilter) continue;
                 if (since > 0 && _modified[id] < since) continue;
+                if (request.OwnerUserId != 0)
+                {
+                    int fileOwner = _dirOwner[_fileDir[id]];
+                    if (fileOwner != 0 && fileOwner != request.OwnerUserId) continue;
+                }
                 string name = _name[id];
                 double score;
                 if (name.Contains(needle, StringComparison.OrdinalIgnoreCase)) score = 2;
@@ -1057,7 +1084,7 @@ public sealed class IndexEngine
         if (_dirCount == _dirPath.Length)
         {
             int cap = _dirPath.Length * 2;
-            Array.Resize(ref _dirPath, cap); Array.Resize(ref _dirParent, cap); Array.Resize(ref _dirRoot, cap);
+            Array.Resize(ref _dirPath, cap); Array.Resize(ref _dirParent, cap); Array.Resize(ref _dirRoot, cap); Array.Resize(ref _dirOwner, cap);
             Array.Resize(ref _dirFileStart, cap); Array.Resize(ref _dirSubEnd, cap); Array.Resize(ref _dirSubFileEnd, cap);
             Array.Resize(ref _dirDepth, cap); Array.Resize(ref _dirDead, cap);
         }
@@ -1065,6 +1092,7 @@ public sealed class IndexEngine
         _dirPath[d] = path;
         _dirParent[d] = parent;
         _dirRoot[d] = _dirRoot[parent];
+        _dirOwner[d] = _dirOwner[parent];
         _dirDepth[d] = (byte)Math.Min(255, _dirDepth[parent] + 1);
         _dirFileStart[d] = _dirSubFileEnd[d] = 0;
         _dirSubEnd[d] = d + 1;

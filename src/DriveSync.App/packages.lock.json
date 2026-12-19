@@ -128,7 +128,8 @@
           "DocumentFormat.OpenXml": "[3.0.2, )",
           "Microsoft.Data.Sqlite": "[8.0.10, )",
           "PdfPig": "[0.1.9, )",
-          "System.Data.OleDb": "[8.0.1, )"
+          "System.Data.OleDb": "[8.0.1, )",
+          "System.Security.Cryptography.ProtectedData": "[8.0.0, )"
         }
       }
     },

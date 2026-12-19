@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using DriveSync.App.Shell;
+using DriveSync.Core.Accounts;
 using DriveSync.Core.Indexing;
 
 namespace DriveSync.App;
@@ -15,6 +16,9 @@ public partial class App : Application
     private EventWaitHandle? _showSignal;
 
     public static IndexService Service { get; private set; } = null!;
+
+    /// <summary>Accounts, roles and permissions. Shares the SQLite file with the index.</summary>
+    public static AccountService Accounts { get; private set; } = null!;
 
     /// <summary>
     /// Set DRIVESYNC_DATA to a folder to run DriveSync on a separate database (for testing). Sandboxed runs
@@ -56,9 +60,15 @@ public partial class App : Application
         await Service.LoadConfigAsync();
         ThemeManager.Apply(Service.Settings);
 
+        // Accounts live in the same database, in their own tables, and load off the UI thread.
+        Accounts = new AccountService(Service.DatabasePath);
+        await Accounts.LoadAsync();
+
         Host = new MainWindow();
         MainWindow = Host;
-        Host.Navigate("home");
+        // "Keep me signed in" brings the last account back; otherwise the window opens on Sign in.
+        Accounts.RestoreSession();
+        Host.ApplyMode();
         if (ScreenshotTour.Active)
         {
             // Off-screen and not activated: the tour never takes focus from the user.
@@ -75,7 +85,9 @@ public partial class App : Application
 
         await Service.LoadIndexAsync();
         Host.OnServiceReady();
-        if (ScreenshotTour.Active) await ScreenshotTour.RunAsync(Host);
+        Host.AfterIndexReady();
+        if (RoleTour.Active) await RoleTour.RunAsync(Host);
+        else if (ScreenshotTour.Active) await ScreenshotTour.RunAsync(Host);
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)

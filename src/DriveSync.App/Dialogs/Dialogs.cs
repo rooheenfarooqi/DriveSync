@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using DriveSync.App.Controls;
 using DriveSync.App.Shell;
+using DriveSync.Core.Accounts;
 
 namespace DriveSync.App.Dialogs;
 
@@ -101,12 +102,19 @@ public static class ShortcutsDialog
     public static void Show()
     {
         var frame = new DialogFrame("Keyboard shortcuts", "DriveSync works without a mouse.");
-        (string Keys, string What)[] rows =
-        {
-            ("Ctrl K|/", "Jump to search"), ("↑ ↓", "Move through results"), ("Enter", "Open the selected file"),
-            ("Ctrl Shift C", "Copy the selected file's path"), ("Shift F10", "More actions for the selected file"),
-            ("Ctrl ,", "Open Settings"), ("Alt 1 – 6", "Switch between pages"), ("?", "Show this list"), ("Esc", "Close a dialog or menu"),
-        };
+        // A User has only the search page, so they get the short list.
+        (string Keys, string What)[] rows = Session.Mode == ShellMode.User
+            ? new[]
+            {
+                ("Ctrl K|/", "Jump to the search box"), ("Enter", "Search"),
+                ("Tab", "Move between results and buttons"), ("?", "Show this list"), ("Esc", "Close a dialog or menu"),
+            }
+            : new[]
+            {
+                ("Ctrl K|/", "Jump to search"), ("↑ ↓", "Move through results"), ("Enter", "Open the selected file"),
+                ("Ctrl Shift C", "Copy the selected file's path"), ("Shift F10", "More actions for the selected file"),
+                ("Ctrl ,", "Open Settings"), ("Alt 1 – 9", "Switch between pages"), ("?", "Show this list"), ("Esc", "Close a dialog or menu"),
+            };
         string hotkey = App.Service.Settings.Hotkey;
         var list = new StackPanel();
         for (int i = 0; i < rows.Length; i++)

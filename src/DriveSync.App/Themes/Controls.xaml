@@ -20,7 +20,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border Margin="-4" CornerRadius="999" BorderThickness="2" BorderBrush="{DynamicResource AccentBrush}" SnapsToDevicePixels="True" />
+                    <Border Margin="-4" c:PillShape.IsPill="True" BorderThickness="2" BorderBrush="{DynamicResource AccentBrush}" SnapsToDevicePixels="True" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -210,7 +210,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                            CornerRadius="999" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            c:PillShape.IsPill="True" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -262,7 +262,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="999" Padding="{TemplateBinding Padding}">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" c:PillShape.IsPill="True" Padding="{TemplateBinding Padding}">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -1041,4 +1041,299 @@
     <Style x:Key="ResultItemCompact" TargetType="ListBoxItem" BasedOn="{StaticResource ResultItem}">
         <Setter Property="Padding" Value="12,4,14,4" />
     </Style>
+
+    <!-- ==================================================================
+         Version 2: accounts, roles, the user search page and management.
+         From the CSS sections "accounts, roles, user search" and "management"
+         of design/drivesync-v2.html.
+         ================================================================== -->
+
+    <!-- .linkbtn — an accent text link (Forgot password?, Create an account, Allow access) -->
+    <Style x:Key="LinkButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="2,1" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                   FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" TextWrapping="Wrap" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Label" Property="TextDecorations" Value="Underline" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- .nav-group — the "MANAGEMENT" heading; a divider line when the rail is collapsed -->
+    <Style x:Key="NavGroupHeading" TargetType="c:NavGroup">
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Margin" Value="0,10,0,0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="c:NavGroup">
+                    <Grid>
+                        <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Margin="14,0,0,0" VerticalAlignment="Center"
+                                   FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Text3Brush}" />
+                        <Border x:Name="Rule" Height="1" Margin="12,0" VerticalAlignment="Center" Opacity="0"
+                                Background="{DynamicResource StrokeBrush}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Collapsed" Value="True">
+                            <Setter TargetName="Label" Property="Opacity" Value="0" />
+                            <Setter TargetName="Rule" Property="Opacity" Value="1" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- .avatar-btn — the account button in the title bar -->
+    <Style x:Key="AvatarButton" TargetType="Button">
+        <!-- The title bar is a custom caption area, so a button in it must opt into hit testing
+             or WindowChrome swallows the click (the same setter the status chip and caption buttons use). -->
+        <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="3,0,8,0" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingRound}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Root" Background="{TemplateBinding Background}" c:PillShape.IsPill="True" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource Layer2Brush}" /></Trigger>
+                        <Trigger Property="Tag" Value="open"><Setter TargetName="Root" Property="Background" Value="{DynamicResource Layer2Brush}" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A password box that matches the Input style, with room for the show/hide eye button -->
+    <Style x:Key="PasswordInput" TargetType="PasswordBox">
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="12,0,40,0" />
+        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource SunkenBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrokeBrush}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="PasswordBox">
+                    <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="8" SnapsToDevicePixels="True">
+                        <Grid>
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                            <Border x:Name="Line" Height="1" VerticalAlignment="Bottom" Margin="6,0" Background="{DynamicResource InputBottomBrush}" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource SunkenHoverBrush}" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource SunkenFocusBrush}" />
+                            <Setter TargetName="Line" Property="Height" Value="2" />
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="c:Field.IsInvalid" Value="True">
+                            <Setter TargetName="Line" Property="Height" Value="2" />
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource ErrBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.4" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The sign-up form's Admin / User account-type cards (.role-card) -->
+    <Style x:Key="RoleCard" TargetType="RadioButton">
+        <Setter Property="Padding" Value="14" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Root" CornerRadius="{StaticResource RLg}" BorderThickness="1" Padding="{TemplateBinding Padding}"
+                            Background="{DynamicResource LayerBrush}" BorderBrush="{DynamicResource StrokeBrush}">
+                        <Grid>
+                            <Border x:Name="Inner" CornerRadius="{StaticResource RLg}" BorderThickness="1" BorderBrush="Transparent" Margin="-1" />
+                            <ContentPresenter />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource Layer2Brush}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Inner" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- .find-box — the big pill-shaped search box on the user search page -->
+    <Style x:Key="FindInput" TargetType="TextBox" BasedOn="{StaticResource BareInput}">
+        <Setter Property="FontSize" Value="16" />
+    </Style>
+
+    <!-- .fr-title — the clickable result name -->
+    <Style x:Key="ResultTitle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0,1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Root" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Left" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Tag" Value="hover" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- .find-brand — the small logo and page title above the results -->
+    <Style x:Key="BrandButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- .ptable tr.grp — a group heading row in the permission table -->
+    <Style x:Key="TableGroupRow" TargetType="Border">
+        <Setter Property="Background" Value="#24000000" />
+        <Setter Property="Padding" Value="16,8" />
+    </Style>
+    <Style x:Key="TableHead" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Text3Brush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- A multi-line text box (Replace designations): the same look, but the text starts at the top -->
+    <Style x:Key="TextArea" TargetType="TextBox" BasedOn="{StaticResource InputMono}">
+        <Setter Property="AcceptsReturn" Value="True" />
+        <Setter Property="Height" Value="Auto" />
+        <Setter Property="MinHeight" Value="160" />
+        <Setter Property="Padding" Value="12,10" />
+        <Setter Property="VerticalContentAlignment" Value="Top" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="8" SnapsToDevicePixels="True">
+                        <Grid>
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Top" Focusable="False"
+                                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+                            <Border x:Name="Line" Height="1" VerticalAlignment="Bottom" Margin="6,0" Background="{DynamicResource InputBottomBrush}" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource SunkenHoverBrush}" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource SunkenFocusBrush}" />
+                            <Setter TargetName="Line" Property="Height" Value="2" />
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="c:Field.IsInvalid" Value="True">
+                            <Setter TargetName="Line" Property="Height" Value="2" />
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource ErrBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- .temp-pw — the dashed box holding a temporary password -->
+    <Style x:Key="TempPassword" TargetType="Border">
+        <Setter Property="Background" Value="#40000000" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Stroke2Brush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource RMd}" />
+        <Setter Property="Padding" Value="12,10" />
+    </Style>
+
+    <!-- .perm-hero — the 56-px tile at the top of the file-access steps -->
+    <Style x:Key="PermissionHero" TargetType="Border">
+        <Setter Property="Width" Value="56" />
+        <Setter Property="Height" Value="56" />
+        <Setter Property="CornerRadius" Value="{StaticResource RXl}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentLineBrush}" />
+    </Style>
+
+    <!-- .perm-list — the explanation rows, and the list of approved folders -->
+    <Style x:Key="PermissionList" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource LayerBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource RLg}" />
+        <Setter Property="Padding" Value="14" />
+    </Style>
+
+    <!-- .pv-frame — the live mini preview in Settings → User search page -->
+    <Style x:Key="PreviewFrame" TargetType="Border">
+        <Setter Property="Background" Value="#33000000" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Stroke2Brush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource RLg}" />
+    </Style>
+
+    <!-- .find-hint and .find-bar surfaces -->
+    <Style x:Key="FindHint" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource LayerBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="c:PillShape.IsPill" Value="True" />
+        <Setter Property="Padding" Value="14,10" />
+    </Style>
+
 </ResourceDictionary>

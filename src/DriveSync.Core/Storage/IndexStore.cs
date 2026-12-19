@@ -17,6 +17,9 @@ public sealed class RootRecord
     public string Types { get; set; } = "";
     public long Added { get; set; }
     public long LastScan { get; set; }
+
+    /// <summary>The account that shared this folder; 0 for an organisation folder everyone can search.</summary>
+    public int OwnerUserId { get; set; }
 }
 
 /// <summary>One saved Live activity event.</summary>
@@ -101,6 +104,10 @@ public sealed class IndexStore
                     path TEXT NOT NULL, old_path TEXT, size INTEGER NOT NULL, root_id INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_by_time ON events (at);
                 """);
+            // Version 2 of the app tags folders with the account that shared them. Older databases
+            // get the column added in place, so the indexed folders a person already has are kept.
+            if (!ColumnExists(c, "roots", "owner_user_id"))
+                Execute(c, "ALTER TABLE roots ADD COLUMN owner_user_id INTEGER NOT NULL DEFAULT 0;");
             SetMeta(c, "schema", SchemaVersion.ToString());
             return hadOld;
         }
@@ -340,7 +347,7 @@ public sealed class IndexStore
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT id, name, path, paused, subfolders, types, added, last_scan FROM roots ORDER BY id";
+        cmd.CommandText = "SELECT id, name, path, paused, subfolders, types, added, last_scan, owner_user_id FROM roots ORDER BY id";
         using var r = cmd.ExecuteReader();
         var list = new List<RootRecord>();
         while (r.Read())
@@ -348,6 +355,7 @@ public sealed class IndexStore
             {
                 Id = r.GetInt32(0), Name = r.GetString(1), Path = r.GetString(2), Paused = r.GetInt32(3) != 0,
                 IncludeSubfolders = r.GetInt32(4) != 0, Types = r.GetString(5), Added = r.GetInt64(6), LastScan = r.GetInt64(7),
+                OwnerUserId = r.GetInt32(8),
             });
         return list;
     }
@@ -360,8 +368,8 @@ public sealed class IndexStore
             using var tx = c.BeginTransaction();
             Execute(c, "DELETE FROM roots;", tx);
             using var cmd = Prepare(c, tx,
-                "INSERT INTO roots (id, name, path, paused, subfolders, types, added, last_scan) VALUES ($id, $n, $p, $pa, $s, $t, $a, $l)",
-                "$id", "$n", "$p", "$pa", "$s", "$t", "$a", "$l");
+                "INSERT INTO roots (id, name, path, paused, subfolders, types, added, last_scan, owner_user_id) VALUES ($id, $n, $p, $pa, $s, $t, $a, $l, $o)",
+                "$id", "$n", "$p", "$pa", "$s", "$t", "$a", "$l", "$o");
             foreach (RootRecord root in roots)
             {
                 cmd.Parameters[0].Value = root.Id;
@@ -372,6 +380,7 @@ public sealed class IndexStore
                 cmd.Parameters[5].Value = root.Types;
                 cmd.Parameters[6].Value = root.Added;
                 cmd.Parameters[7].Value = root.LastScan;
+                cmd.Parameters[8].Value = root.OwnerUserId;
                 cmd.ExecuteNonQuery();
             }
             tx.Commit();
@@ -561,6 +570,16 @@ public sealed class IndexStore
 
     private static bool TableExists(SqliteConnection c, string name) =>
         Scalar(c, "SELECT name FROM sqlite_master WHERE type='table' AND name=$n", ("$n", name)) != null;
+
+    private static bool ColumnExists(SqliteConnection c, string table, string column)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info({table})";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            if (string.Equals(r.GetString(1), column, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 
     private static object? Scalar(SqliteConnection c, string sql, params (string Name, object Value)[] args)
     {

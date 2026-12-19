@@ -28,6 +28,9 @@ public sealed class Icon : FrameworkElement
         new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SpinProperty = DependencyProperty.Register(nameof(Spin), typeof(bool), typeof(Icon),
         new PropertyMetadata(false, (d, _) => ((Icon)d).UpdateSpin()));
+    /// <summary>Filled instead of stroked, for the few symbols the design fills (the Windows logo).</summary>
+    public static readonly DependencyProperty FilledProperty = DependencyProperty.Register(nameof(Filled), typeof(bool), typeof(Icon),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public string Kind { get => (string)GetValue(KindProperty); set => SetValue(KindProperty, value); }
     public double Size { get => (double)GetValue(SizeProperty); set => SetValue(SizeProperty, value); }
@@ -35,6 +38,7 @@ public sealed class Icon : FrameworkElement
     public double Box { get => (double)GetValue(BoxProperty); set => SetValue(BoxProperty, value); }
     public Brush Foreground { get => (Brush)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
     public bool Spin { get => (bool)GetValue(SpinProperty); set => SetValue(SpinProperty, value); }
+    public bool Filled { get => (bool)GetValue(FilledProperty); set => SetValue(FilledProperty, value); }
 
     public Icon()
     {
@@ -65,9 +69,16 @@ public sealed class Icon : FrameworkElement
         Geometry? g = Find(Kind);
         if (g == null) return;
         double scale = Size / Box;
-        var pen = new Pen(Foreground, Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         dc.PushTransform(new ScaleTransform(scale, scale));
-        dc.DrawGeometry(null, pen, g);
+        if (Filled)
+        {
+            dc.DrawGeometry(Foreground, null, g);
+        }
+        else
+        {
+            var pen = new Pen(Foreground, Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            dc.DrawGeometry(null, pen, g);
+        }
         dc.Pop();
     }
 
@@ -116,7 +127,13 @@ public sealed class FileGlyph : FrameworkElement
     /// <summary>Overrides the type icon ("i-folder", "i-drive"…).</summary>
     public string? IconKind { get => (string?)GetValue(IconKindProperty); set => SetValue(IconKindProperty, value); }
 
-    private double Side => Large ? 52 : Compact ? 26 : 32;
+    /// <summary>The 28-px circle the user search page puts beside a result's folder breadcrumb (.fr-src .fg).</summary>
+    public bool Round { get => (bool)GetValue(RoundProperty); set => SetValue(RoundProperty, value); }
+
+    public static readonly DependencyProperty RoundProperty = DependencyProperty.Register(nameof(Round), typeof(bool), typeof(FileGlyph),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+
+    private double Side => Round ? 28 : Large ? 52 : Compact ? 26 : 32;
 
     public FileGlyph()
     {
@@ -129,14 +146,14 @@ public sealed class FileGlyph : FrameworkElement
     {
         double side = Side;
         Color c = Tint is SolidColorBrush sb ? sb.Color : ThemeManager.TypeColor(Kind);
-        double radius = Large ? 12 : 8;
+        double radius = Round ? side / 2 : Large ? 12 : 8;
         var rect = new Rect(0.5, 0.5, side - 1, side - 1);
         dc.DrawRoundedRectangle(ThemeManager.Brush(ThemeManager.WithAlpha(c, 0.14)), new Pen(ThemeManager.Brush(ThemeManager.WithAlpha(c, 0.22)), 1), rect, radius, radius);
 
         Geometry? g = Icon.Find(IconKind ?? ThemeManager.TypeIcon(Kind));
         if (g != null)
         {
-            double iconSize = Large ? 26 : Compact ? 14 : 17;
+            double iconSize = Round ? 14 : Large ? 26 : Compact ? 14 : 17;
             double scale = iconSize / 20;
             double offset = (side - iconSize) / 2;
             var pen = new Pen(ThemeManager.Brush(c), 1.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };

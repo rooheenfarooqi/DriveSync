@@ -26,6 +26,12 @@ public sealed class IndexedFolder
     public RootStatus Status { get; internal set; }
     public int FileCount { get; internal set; }
 
+    /// <summary>The account that shared this folder through the file-access flow; 0 for an organisation folder.</summary>
+    public int OwnerUserId { get; init; }
+
+    /// <summary>True for a folder one person shared, which only that person may see in results.</summary>
+    public bool IsPrivate => OwnerUserId != 0;
+
     /// <summary>"C:", "D:" — the drive the folder is on.</summary>
     public string Drive => System.IO.Path.GetPathRoot(Path)?.TrimEnd('\\') ?? "";
     public bool IsSystemDrive => Drive.Equals(System.IO.Path.GetPathRoot(Environment.SystemDirectory)?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
